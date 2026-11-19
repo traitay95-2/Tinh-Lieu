@@ -193,6 +193,7 @@ st.markdown(
     ":red[Miễn trừ trách nhiệm - Thông tin và kết quả chỉ để tham khảo. Thầy"
     " thuốc vui lòng kiểm tra lại trước khi chỉ định]"
 )
+st.markdown("Công cụ do Nguyễn Minh Nhân thiết kế và phát triển.")
 st.markdown("---")
 
 # Tải dữ liệu từ Supabase khi khởi động
@@ -225,7 +226,7 @@ else:
         st.rerun()
 
 if thuoc_dict:
-    st.sidebar.success("✅ Đang kết nối Supabase Database thành công.")
+    st.sidebar.success("✅ Đã kết nối cơ sở dữ liệu Supabase Database thành công.")
 else:
     st.sidebar.warning("⚠️ Chưa có dữ liệu hoặc lỗi kết nối Supabase.")
 
