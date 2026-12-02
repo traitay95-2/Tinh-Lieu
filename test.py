@@ -504,6 +504,8 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
 
     if "authenticated" not in st.session_state:
         st.session_state["authenticated"] = False
+    if "bd_form_version" not in st.session_state:
+        st.session_state["bd_form_version"] = 0
 
     if not st.session_state["authenticated"]:
         password_input = st.text_input(
@@ -533,6 +535,7 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
             ]
             for k in keys_to_delete:
                 del st.session_state[k]
+            st.session_state["bd_form_version"] += 1
 
         if "edit_lieu_dung" not in st.session_state:
             st.session_state["edit_lieu_dung"] = ""
@@ -637,7 +640,16 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
         st.markdown("---")
         st.write("### 💊 Danh sách Biệt dược & File đính kèm")
 
+        bd_ver = st.session_state["bd_form_version"]
+
+        def sync_typed_names_to_list():
+            for it in st.session_state["edit_biet_duoc_list"]:
+                k_name = f"bd_ten_{bd_ver}_{it['id']}"
+                if k_name in st.session_state:
+                    it["ten"] = st.session_state[k_name]
+
         def add_biet_duoc_row():
+            sync_typed_names_to_list()
             max_id = (
                 max(
                     [
@@ -653,43 +665,54 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
             )
 
         def remove_and_sync_db(row_id):
-            """Xóa dòng biệt dược, xóa file PDF trên Drive và cập nhật thẳng Supabase."""
-            target_item = None
-            for item in st.session_state["edit_biet_duoc_list"]:
-                if item["id"] == row_id:
-                    target_item = item
-                    break
+            """Xóa dòng biệt dược, xóa file PDF trên Drive (nếu đã có link) và cập nhật Supabase."""
+            sync_typed_names_to_list()
 
+            target_item = next(
+                (
+                    item
+                    for item in st.session_state["edit_biet_duoc_list"]
+                    if item["id"] == row_id
+                ),
+                None,
+            )
             if not target_item:
                 return
 
+            had_drive_link = bool(target_item.get("link"))
+
             with st.spinner("Đang xóa biệt dược và đồng bộ dữ liệu..."):
-                # 👉 Đã khôi phục lệnh xóa file PDF trên Drive
-                if target_item.get("link"):
+                if had_drive_link:
                     delete_file_from_drive(target_item["link"])
 
-                st.session_state["edit_biet_duoc_list"] = [
+                remaining = [
                     item
                     for item in st.session_state["edit_biet_duoc_list"]
                     if item["id"] != row_id
                 ]
-                if not st.session_state["edit_biet_duoc_list"]:
-                    st.session_state["edit_biet_duoc_list"] = [
-                        {"id": 0, "ten": "", "link": ""}
-                    ]
+                if not remaining:
+                    remaining = [{"id": 0, "ten": "", "link": ""}]
 
-                if f"bd_ten_{row_id}" in st.session_state:
-                    del st.session_state[f"bd_ten_{row_id}"]
-                if f"bd_pdf_{row_id}" in st.session_state:
-                    del st.session_state[f"bd_pdf_{row_id}"]
+                # Gán lại id liên tục và reset key widget sạch sẽ
+                reindexed = []
+                for idx_new, r_item in enumerate(remaining):
+                    reindexed.append({
+                        "id": idx_new,
+                        "ten": r_item.get("ten", ""),
+                        "link": r_item.get("link", ""),
+                    })
 
-                updated_bd_data = []
-                for item in st.session_state["edit_biet_duoc_list"]:
-                    t_name = item.get("ten", "").strip()
-                    if t_name:
-                        updated_bd_data.append(
-                            {"ten": t_name, "link": item.get("link", "")}
-                        )
+                st.session_state["edit_biet_duoc_list"] = reindexed
+                reset_biet_duoc_widgets()
+
+                updated_bd_data = [
+                    {
+                        "ten": item.get("ten", "").strip(),
+                        "link": item.get("link", ""),
+                    }
+                    for item in reindexed
+                    if item.get("ten", "").strip()
+                ]
 
                 hoat_chat_name = final_hoat_chat_name.strip()
                 if hoat_chat_name and selected_option != CREATE_NEW_OPTION:
@@ -703,16 +726,22 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
                     )
                     st.cache_data.clear()
 
-            st.toast("🗑️ Đã xóa biệt dược và xóa file PDF trên Drive!")
+            if had_drive_link:
+                st.toast("🗑️ Đã xóa biệt dược và xóa file PDF trên Drive!")
+            else:
+                st.toast(
+                    "🗑️ Đã xóa dòng biệt dược chưa lưu (chưa có file trên Drive)."
+                )
             st.rerun()
 
-        # Hiển thị danh sách biệt dược
         updated_biet_duoc_list = []
         for idx, item in enumerate(st.session_state["edit_biet_duoc_list"]):
             row_id = item["id"]
             c1, c2, c3 = st.columns([3, 3, 1])
 
-            widget_key = f"bd_ten_{row_id}"
+            widget_key = f"bd_ten_{bd_ver}_{row_id}"
+            pdf_key = f"bd_pdf_{bd_ver}_{row_id}"
+
             if widget_key not in st.session_state:
                 st.session_state[widget_key] = item.get("ten", "")
 
@@ -727,7 +756,7 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
                 pdf_file = st.file_uploader(
                     f"Tải lên file PDF minh chứng (#{idx+1})",
                     type=["pdf"],
-                    key=f"bd_pdf_{row_id}",
+                    key=pdf_key,
                 )
                 existing_link = item.get("link", "")
                 if existing_link:
@@ -738,7 +767,7 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
             with c3:
                 st.write("")
                 st.write("")
-                if st.button("❌ Xóa", key=f"btn_del_{row_id}"):
+                if st.button("❌ Xóa", key=f"btn_del_{bd_ver}_{row_id}"):
                     remove_and_sync_db(row_id)
 
             updated_biet_duoc_list.append({
@@ -757,7 +786,9 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
         col_btn1, col_btn2 = st.columns(2)
 
         with col_btn1:
-            if st.button("💾 Lưu Cập Nhật", type="primary", use_container_width=True):
+            if st.button(
+                "💾 Lưu Cập Nhật", type="primary", use_container_width=True
+            ):
                 hoat_chat_final = final_hoat_chat_name.strip()
 
                 if not hoat_chat_final:
@@ -765,8 +796,12 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
                 elif not lieu_dung_input.strip():
                     st.error("❌ Vui lòng nhập Quy định liều dùng!")
                 else:
-                    with st.spinner("Đang xử lý tải file PDF và lưu vào Database..."):
-                        old_bd_list = thuoc_bietduoc_dict.get(hoat_chat_final, [])
+                    with st.spinner(
+                        "Đang xử lý tải file PDF và lưu vào Database..."
+                    ):
+                        old_bd_list = thuoc_bietduoc_dict.get(
+                            hoat_chat_final, []
+                        )
                         old_bd_map = {
                             b.get("ten", "").strip().lower(): b.get("link", "")
                             for b in old_bd_list
@@ -818,21 +853,32 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
                         st.rerun()
 
         with col_btn2:
-            if selected_option != CREATE_NEW_OPTION and selected_option in danh_sach_thuoc:
-                if st.button("🗑️ Xóa Hoạt Chất Này", type="secondary", use_container_width=True):
-                    with st.spinner("Đang xóa hoạt chất và các file PDF liên quan trên Drive..."):
-                        # 👉 Quét và xóa toàn bộ file PDF của các biệt dược thuộc hoạt chất này trên Drive
-                        old_bd_list = thuoc_bietduoc_dict.get(selected_option, [])
+            if (
+                selected_option != CREATE_NEW_OPTION
+                and selected_option in danh_sach_thuoc
+            ):
+                if st.button(
+                    "🗑️ Xóa Hoạt Chất Này",
+                    type="secondary",
+                    use_container_width=True,
+                ):
+                    with st.spinner(
+                        "Đang xóa hoạt chất và các file PDF liên quan trên"
+                        " Drive..."
+                    ):
+                        old_bd_list = thuoc_bietduoc_dict.get(
+                            selected_option, []
+                        )
                         for bd in old_bd_list:
                             link_pdf = bd.get("link", "")
                             if link_pdf:
                                 delete_file_from_drive(link_pdf)
 
-                        # Xóa dữ liệu trong bảng Supabase
                         delete_thuoc_from_db(selected_option)
                         st.cache_data.clear()
                         st.toast(
-                            f"Đã xóa hoạt chất **{selected_option}** và các file PDF liên quan thành công!",
+                            f"Đã xóa hoạt chất **{selected_option}** và các"
+                            " file PDF liên quan thành công!",
                             icon="✅",
                         )
                         st.rerun()
