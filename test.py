@@ -665,7 +665,7 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
             )
 
         def remove_and_sync_db(row_id):
-            """Xóa dòng biệt dược, xóa file PDF trên Drive (nếu đã có link) và cập nhật Supabase."""
+            """Xóa dòng biệt dược, xóa file PDF trên Drive và cập nhật Supabase."""
             sync_typed_names_to_list()
 
             target_item = next(
@@ -679,11 +679,24 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
             if not target_item:
                 return
 
-            had_drive_link = bool(target_item.get("link"))
+            hoat_chat_name = final_hoat_chat_name.strip()
+            ten_target_lower = target_item.get("ten", "").strip().lower()
+            link_to_delete = target_item.get("link", "").strip()
+
+            # Dự phòng: lấy link từ dữ liệu đã lưu nếu trong session_state bị trống
+            if not link_to_delete and hoat_chat_name and ten_target_lower:
+                saved_bd_list = thuoc_bietduoc_dict.get(hoat_chat_name, [])
+                for saved_bd in saved_bd_list:
+                    if (
+                        saved_bd.get("ten", "").strip().lower()
+                        == ten_target_lower
+                    ):
+                        link_to_delete = saved_bd.get("link", "").strip()
+                        break
 
             with st.spinner("Đang xóa biệt dược và đồng bộ dữ liệu..."):
-                if had_drive_link:
-                    delete_file_from_drive(target_item["link"])
+                if link_to_delete:
+                    delete_file_from_drive(link_to_delete)
 
                 remaining = [
                     item
@@ -693,7 +706,6 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
                 if not remaining:
                     remaining = [{"id": 0, "ten": "", "link": ""}]
 
-                # Gán lại id liên tục và reset key widget sạch sẽ
                 reindexed = []
                 for idx_new, r_item in enumerate(remaining):
                     reindexed.append({
@@ -714,7 +726,6 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
                     if item.get("ten", "").strip()
                 ]
 
-                hoat_chat_name = final_hoat_chat_name.strip()
                 if hoat_chat_name and selected_option != CREATE_NEW_OPTION:
                     save_or_update_thuoc_db(
                         hoat_chat_name,
@@ -726,12 +737,10 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
                     )
                     st.cache_data.clear()
 
-            if had_drive_link:
+            if link_to_delete:
                 st.toast("🗑️ Đã xóa biệt dược và xóa file PDF trên Drive!")
             else:
-                st.toast(
-                    "🗑️ Đã xóa dòng biệt dược chưa lưu (chưa có file trên Drive)."
-                )
+                st.toast("🗑️ Đã xóa dòng biệt dược và cập nhật dữ liệu.")
             st.rerun()
 
         updated_biet_duoc_list = []
@@ -844,7 +853,17 @@ elif chon_tab == "➕ Thêm/Cập Nhật Dữ Liệu Thuốc":
                             chong_chi_dinh_input.strip(),
                             final_bd_json_data,
                         )
-
+                        synced_list = []
+                        for idx_s, bd_saved in enumerate(final_bd_json_data):
+                            synced_list.append({
+                                "id": idx_s,
+                                "ten": bd_saved["ten"],
+                                "link": bd_saved["link"],
+                            })
+                        if not synced_list:
+                            synced_list = [{"id": 0, "ten": "", "link": ""}]
+                        st.session_state["edit_biet_duoc_list"] = synced_list
+                        reset_biet_duoc_widgets()
                         st.cache_data.clear()
                         st.toast(
                             f"🎉 Đã lưu thành công thuốc **{hoat_chat_final}** vào Database!",
